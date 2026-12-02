@@ -84,3 +84,34 @@ describe('create order', () => {
     expect(res.body.message).toBe('Failed to fulfill order at factory');
   });
 });
+
+describe('chaos', () => {
+  const originalRandom = Math.random;
+
+  afterEach(async () => {
+    Math.random = originalRandom;
+    const { token } = await loginAdmin();
+    await request(app).put('/api/order/chaos/false').set('Authorization', `Bearer ${token}`);
+  });
+
+  test('non-admin cannot enable chaos', async () => {
+    const { token } = await registerDiner();
+    const res = await request(app).put('/api/order/chaos/true').set('Authorization', `Bearer ${token}`);
+    expect(res.status).toBe(200);
+    expect(res.body.chaos).toBe(false);
+  });
+
+  test('admin enables chaos and orders fail', async () => {
+    const { token } = await loginAdmin();
+    const res = await request(app).put('/api/order/chaos/true').set('Authorization', `Bearer ${token}`);
+    expect(res.body.chaos).toBe(true);
+
+    Math.random = () => 0;
+    const orderRes = await request(app)
+      .post('/api/order')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ franchiseId: 1, storeId: 1, items: [{ menuId: 1, description: 'Veggie', price: 0.05 }] });
+    expect(orderRes.status).toBe(500);
+    expect(orderRes.body.message).toBe('Chaos monkey');
+  });
+});

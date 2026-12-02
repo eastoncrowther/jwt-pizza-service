@@ -43,7 +43,10 @@ test('request tracker counts methods, auth attempts, latency and active users', 
   const totalBefore = value(findMetric(before, 'http_requests', { method: 'ALL' }));
   const authOkBefore = value(findMetric(before, 'auth_attempts', { status: 'success' }));
   const authFailBefore = value(findMetric(before, 'auth_attempts', { status: 'failure' }));
+  const okBefore = value(findMetric(before, 'http_responses', { status: '2xx' }));
+  const serverErrBefore = value(findMetric(before, 'http_responses', { status: '5xx' }));
 
+  fakeRequest('POST', '/api/order', 500);
   fakeRequest('GET', '/api/order/menu?page=1', 200);
   fakeRequest('PUT', '/api/auth', 200);
   fakeRequest('PUT', '/api/auth', 404);
@@ -51,7 +54,9 @@ test('request tracker counts methods, auth attempts, latency and active users', 
 
   const after = metrics.buildMetrics('s');
   expect(value(findMetric(after, 'http_requests', { method: 'GET' }))).toBe(getBefore + 2);
-  expect(value(findMetric(after, 'http_requests', { method: 'ALL' }))).toBe(totalBefore + 4);
+  expect(value(findMetric(after, 'http_requests', { method: 'ALL' }))).toBe(totalBefore + 5);
+  expect(value(findMetric(after, 'http_responses', { status: '2xx' }))).toBe(okBefore + 3);
+  expect(value(findMetric(after, 'http_responses', { status: '5xx' }))).toBe(serverErrBefore + 1);
   expect(value(findMetric(after, 'auth_attempts', { status: 'success' }))).toBe(authOkBefore + 1);
   expect(value(findMetric(after, 'auth_attempts', { status: 'failure' }))).toBe(authFailBefore + 1);
   expect(findMetric(after, 'service_latency')).toBeDefined();

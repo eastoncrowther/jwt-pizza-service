@@ -7,6 +7,8 @@ const ACTIVE_USER_TIMEOUT_MS = 10 * 60 * 1000;
 // ---- In-memory metric state ----
 // Counters are cumulative since process start (Grafana uses rate() to get per-minute values).
 const httpRequests = { total: 0, GET: 0, PUT: 0, POST: 0, DELETE: 0 };
+// Responses grouped by status class (2xx, 3xx, 4xx, 5xx); 5xx drives the error-rate alert.
+const httpResponses = { '2xx': 0, '3xx': 0, '4xx': 0, '5xx': 0 };
 const auth = { success: 0, failure: 0 };
 const pizza = { sold: 0, creationFailures: 0, revenue: 0 };
 // Latency is reported as the average over each reporting period, then reset.
@@ -27,6 +29,11 @@ function requestTracker(req, res, next) {
     httpRequests.total++;
     if (req.method in httpRequests) {
       httpRequests[req.method]++;
+    }
+
+    const statusClass = `${Math.floor(res.statusCode / 100)}xx`;
+    if (statusClass in httpResponses) {
+      httpResponses[statusClass]++;
     }
 
     recordLatency(latency.service, start);
@@ -144,6 +151,9 @@ function buildMetrics(source) {
     builder.sum('http_requests', httpRequests[method], '1', { method });
   }
   builder.sum('http_requests', httpRequests.total, '1', { method: 'ALL' });
+  for (const [status, count] of Object.entries(httpResponses)) {
+    builder.sum('http_responses', count, '1', { status });
+  }
 
   // Users and authentication
   builder.gauge('active_users', getActiveUserCount(), '{user}');
