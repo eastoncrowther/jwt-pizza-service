@@ -1,15 +1,21 @@
 #!/bin/bash
 # Simulates JWT Pizza user traffic against a pizza service.
-# Usage: ./generatePizzaTraffic.sh <host>
+# Usage: ./generatePizzaTraffic.sh <host> [--hungry]
 # Example: ./generatePizzaTraffic.sh http://localhost:3000
+#   --hungry  also run the "hungry diner", who orders too many pizzas every 5 minutes
+#             so the factory rejects the order (useful for testing factory-failure alerts)
 # Requires curl and jq, and a database populated with generatePizzaData.sh.
 
 if [ -z "$1" ]; then
-  echo "Usage: $0 <host>"
+  echo "Usage: $0 <host> [--hungry]"
   echo "Example: $0 http://localhost:3000"
   exit 1
 fi
 host=$1
+hungry=false
+if [ "$2" == "--hungry" ]; then
+  hungry=true
+fi
 
 # Kill all background simulations on Ctrl+C
 cleanup() {
@@ -65,7 +71,9 @@ while true; do
   sleep 30
 done &
 
-# Hungry diner orders too many pizzas (factory rejects >20) every 5 minutes
+# Hungry diner orders too many pizzas (factory rejects >20) every 5 minutes. Only with --hungry.
+if [ "$hungry" == true ]; then
+  echo "Hungry diner enabled"
 while true; do
   token=$(login "d@jwt.com" "diner")
   echo "Login hungry diner... $([ -n "$token" ] && [ "$token" != "null" ] && echo true || echo false)"
@@ -85,5 +93,6 @@ while true; do
   echo "Logging out hungry diner..."
   sleep 295
 done &
+fi
 
 wait
