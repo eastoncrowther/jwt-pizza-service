@@ -1,0 +1,60 @@
+name: Simulate Traffic
+
+# Runs generatePizzaTraffic.sh against production so there is traffic during the
+# chaos-testing window (8am-3pm MST on Dec 2, 2026).
+# GitHub stops any job after 6 hours, so two overlapping scheduled runs cover the window:
+#   14:45 UTC (7:45am MST)  -> runs until ~20:35 UTC (1:35pm MST), the 350-minute cap
+#   20:00 UTC (1:00pm MST)  -> runs until 22:30 UTC (3:30pm MST)
+# Cron can't name a year, so the schedule matches Dec 2 and a step skips any year but 2026.
+# A run can also be started by hand from the Actions tab (or the GitHub mobile app).
+
+on:
+  schedule:
+    - cron: '45 14 2 12 *'
+    - cron: '0 20 2 12 *'
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: 'How many minutes to run (max 350)'
+        default: '350'
+
+jobs:
+  traffic:
+    name: Traffic
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      HOST: https://pizza-service.cs329-eastoncrowther.click
+      SCHEDULED_DATE: '2026-12-02'
+      END_UTC: '22:30'
+    steps:
+      - name: Work out how long to run
+        id: duration
+        env:
+          INPUT_MINUTES: ${{ github.event.inputs.minutes }}
+        run: |
+          if [ "${{ github.event_name }}" == "schedule" ]; then
+            if [ "$(date -u +%F)" != "$SCHEDULED_DATE" ]; then
+              echo "Not $SCHEDULED_DATE; skipping."
+              echo "minutes=0" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            minutes=$(( ($(date -u -d "$SCHEDULED_DATE $END_UTC" +%s) - $(date -u +%s)) / 60 ))
+          else
+            minutes="$INPUT_MINUTES"
+            if ! [[ "$minutes" =~ ^[0-9]+$ ]]; then echo "minutes must be a whole number"; exit 1; fi
+          fi
+          if [ "$minutes" -gt 350 ]; then minutes=350; fi
+          if [ "$minutes" -lt 0 ]; then minutes=0; fi
+          echo "Running traffic for $minutes minutes"
+          echo "minutes=$minutes" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repo
+        if: steps.duration.outputs.minutes != '0'
+        uses: actions/checkout@v7
+
+      - name: Simulate traffic
+        if: steps.duration.outputs.minutes != '0'
+        run: |
+          # timeout sends SIGTERM when time is up; the script's trap stops its loops.
+          timeout "${{ steps.duration.outputs.minutes }}m" ./generatePizzaTraffic.sh "$HOST" || [ $? -eq 124 ]
